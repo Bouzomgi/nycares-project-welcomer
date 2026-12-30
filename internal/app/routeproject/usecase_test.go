@@ -119,6 +119,12 @@ func TestComputeNotificationType(t *testing.T) {
 			wantErrType: &NotificationsDisabled{},
 		},
 		{
+			name:        "notifications disabled on project day",
+			now:         projectDate,
+			existing:    notif(true, true, false, true),
+			wantErrType: &NotificationsDisabled{},
+		},
+		{
 			name:     "welcome not sent, in welcome window",
 			now:      projectDate.AddDate(0, 0, -5),
 			existing: notif(false, false, false, false),
