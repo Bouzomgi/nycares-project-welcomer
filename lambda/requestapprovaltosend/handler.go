@@ -2,9 +2,7 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"log/slog"
-	"net/url"
 
 	ra "github.com/Bouzomgi/nycares-project-welcomer/internal/app/requestapproval"
 	"github.com/Bouzomgi/nycares-project-welcomer/internal/config"
@@ -26,13 +24,7 @@ func (h *RequestApprovalHandler) Handle(ctx context.Context, input models.Reques
 	ctx, cancel := config.HandlerDeadline(ctx, config.DefaultHandlerTimeout)
 	defer cancel()
 
-	callbackEndpoint, err := url.Parse(h.cfg.AWS.SF.CallbackEndpoint)
-	if err != nil {
-		slog.Error("requestapproval invalid callback url", "executionId", input.ExecutionId, "error", err)
-		return models.RequestApprovalOutput{}, fmt.Errorf("callback url is invalid")
-	}
-
-	err = h.usecase.Execute(ctx, *callbackEndpoint, input.TaskToken,
+	err := h.usecase.Execute(ctx, input.TaskToken,
 		input.ExistingProjectNotification.Name,
 		input.ExistingProjectNotification.Date,
 		input.MessageToSend.Type,

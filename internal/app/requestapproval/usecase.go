@@ -2,89 +2,60 @@ package requestapproval
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
-	"net/url"
 	"strings"
 
-	"github.com/Bouzomgi/nycares-project-welcomer/internal/email"
+	"github.com/Bouzomgi/nycares-project-welcomer/internal/notify"
+	"github.com/Bouzomgi/nycares-project-welcomer/internal/platform/discord"
 	s3service "github.com/Bouzomgi/nycares-project-welcomer/internal/platform/s3"
-	snsservice "github.com/Bouzomgi/nycares-project-welcomer/internal/platform/sns"
 )
 
+type TokenStore interface {
+	SaveTaskToken(ctx context.Context, approvalID, taskToken string) error
+}
+
 type RequestApprovalUseCase struct {
-	snsSrv         snsservice.NotificationService
-	s3Srv          s3service.ContentService
-	approvalSecret string
+	poster discord.Poster
+	s3Srv  s3service.ContentService
+	tokens TokenStore
 }
 
-func NewRequestApprovalUseCase(snsSrv snsservice.NotificationService, s3Srv s3service.ContentService, approvalSecret string) *RequestApprovalUseCase {
-	return &RequestApprovalUseCase{
-		snsSrv:         snsSrv,
-		s3Srv:          s3Srv,
-		approvalSecret: approvalSecret,
-	}
+func NewRequestApprovalUseCase(poster discord.Poster, s3Srv s3service.ContentService, tokens TokenStore) *RequestApprovalUseCase {
+	return &RequestApprovalUseCase{poster: poster, s3Srv: s3Srv, tokens: tokens}
 }
 
-func (u *RequestApprovalUseCase) Execute(ctx context.Context, callbackEndpoint url.URL, taskToken, projectName, projectDate, messageType, templateRef, generatedContent string, mockMode bool) error {
+func (u *RequestApprovalUseCase) Execute(ctx context.Context, taskToken, projectName, projectDate, messageType, templateRef, generatedContent string, mockMode bool) error {
 
 	if taskToken == "" {
 		return fmt.Errorf("taskToken must be defined")
 	}
 
-	var messageContent string
-	if generatedContent != "" {
-		messageContent = generatedContent
-	} else {
-		var err error
-		messageContent, err = u.s3Srv.GetMessageContent(ctx, templateRef)
+	messageContent := generatedContent
+	if messageContent == "" {
+		content, err := u.s3Srv.GetMessageContent(ctx, templateRef)
 		if err != nil {
 			return fmt.Errorf("failed to fetch message content: %w", err)
 		}
-		messageContent = strings.ReplaceAll(messageContent, "{{projectName}}", projectName)
+		messageContent = strings.ReplaceAll(content, "{{projectName}}", projectName)
 	}
 
-	approveLink := buildCallbackLink(callbackEndpoint, taskToken, "approve", u.approvalSecret)
-	rejectLink := buildCallbackLink(callbackEndpoint, taskToken, "reject", u.approvalSecret)
-	regenerateLink := buildCallbackLink(callbackEndpoint, taskToken, "regenerate", u.approvalSecret)
-	refineFormBase := buildRefineFormBase(callbackEndpoint, taskToken, u.approvalSecret)
+	raw := make([]byte, 16)
+	if _, err := rand.Read(raw); err != nil {
+		return fmt.Errorf("failed to create approval id: %w", err)
+	}
+	approvalID := hex.EncodeToString(raw)
 
-	subject, plainText, htmlBody, err := email.ApprovalRequest(projectName, projectDate, messageType, messageContent, approveLink, rejectLink, regenerateLink, refineFormBase, u.approvalSecret, mockMode)
-	if err != nil {
-		return fmt.Errorf("failed to render approval request email: %w", err)
+	// Save first, so a button can never be clicked before its token exists.
+	if err := u.tokens.SaveTaskToken(ctx, approvalID, taskToken); err != nil {
+		return err
 	}
 
-	_, err = u.snsSrv.PublishHTMLEmailNotification(ctx, plainText, htmlBody, subject)
-	if err != nil {
-		return fmt.Errorf("failed to publish approval notification: %w", err)
+	msg := notify.ApprovalRequest(projectName, projectDate, messageType, messageContent, approvalID, mockMode)
+	if err := u.poster.PostMessage(ctx, msg); err != nil {
+		return fmt.Errorf("failed to post approval request: %w", err)
 	}
 
 	return nil
-}
-
-func buildCallbackLink(baseURL url.URL, taskToken string, action string, secret string) string {
-	appendCallbackPath(&baseURL)
-	q := baseURL.Query()
-	q.Set("token", taskToken)
-	q.Set("action", action)
-	baseURL.RawQuery = q.Encode()
-	return baseURL.String()
-}
-
-// buildRefineFormBase returns the callback URL with token and secret set but
-// no action — used as the HTML form action so the form can supply action=refine
-// and the user-provided context as additional query parameters.
-func buildRefineFormBase(baseURL url.URL, taskToken string, secret string) string {
-	appendCallbackPath(&baseURL)
-	q := baseURL.Query()
-	q.Set("token", taskToken)
-	baseURL.RawQuery = q.Encode()
-	return baseURL.String()
-}
-
-func appendCallbackPath(u *url.URL) {
-	if len(u.Path) == 0 || u.Path[len(u.Path)-1] != '/' {
-		u.Path += "/callback"
-	} else {
-		u.Path += "callback"
-	}
 }

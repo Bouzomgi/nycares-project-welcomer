@@ -6,16 +6,16 @@ import (
 
 	ra "github.com/Bouzomgi/nycares-project-welcomer/internal/app/requestapproval"
 	"github.com/Bouzomgi/nycares-project-welcomer/internal/models"
+	"github.com/Bouzomgi/nycares-project-welcomer/internal/platform/discord"
 )
 
-type nopNotifier struct{}
+type nop struct{}
 
-func (nopNotifier) PublishHTMLEmailNotification(context.Context, string, string, string) (string, error) {
-	return "id", nil
-}
+func (nop) PostMessage(context.Context, discord.Message) error  { return nil }
+func (nop) SaveTaskToken(context.Context, string, string) error { return nil }
 
 func TestHandle(t *testing.T) {
-	h := NewRequestApprovalHandler(ra.NewRequestApprovalUseCase(nopNotifier{}, nil, ""), &ra.Config{})
+	h := NewRequestApprovalHandler(ra.NewRequestApprovalUseCase(nop{}, nil, nop{}), &ra.Config{})
 	input := models.RequestApprovalInput{TaskToken: "t", ExecutionId: "e"}
 	input.MessageToSend.GeneratedContent = "hi"
 

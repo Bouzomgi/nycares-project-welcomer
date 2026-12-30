@@ -17,6 +17,7 @@ func main() {
 	routes.RegisterMessageRoutes(r)
 	routes.RegisterUpcomingProjectsRoute(r)
 	routes.RegisterTodayProjectsRoute(r)
+	routes.RegisterDiscordRoute(r)
 
 	// Health check endpoint
 	r.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {

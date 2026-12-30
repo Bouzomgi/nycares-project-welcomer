@@ -37,7 +37,11 @@ func loadSecretsToEnv() error {
 
 	for _, p := range result.Parameters {
 		key := strings.TrimPrefix(*p.Name, ssmPath)
-		os.Setenv(key, *p.Value)
+		// An environment variable set on the function wins, so test stacks can
+		// override shared parameters.
+		if os.Getenv(key) == "" {
+			os.Setenv(key, *p.Value)
+		}
 	}
 
 	return nil

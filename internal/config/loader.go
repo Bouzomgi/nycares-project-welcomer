@@ -77,6 +77,11 @@ func bindEnvKeys(v *viper.Viper, t reflect.Type, prefix string) {
 		}
 
 		if field.Type.Kind() == reflect.Struct {
+			// A squashed embedded struct adds no level to the key path.
+			if strings.HasSuffix(field.Tag.Get("mapstructure"), ",squash") {
+				bindEnvKeys(v, field.Type, prefix)
+				continue
+			}
 			bindEnvKeys(v, field.Type, key)
 		} else {
 			v.BindEnv(key)

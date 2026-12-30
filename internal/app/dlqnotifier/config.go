@@ -1,9 +1,7 @@
 package dlqnotifier
 
+import "github.com/Bouzomgi/nycares-project-welcomer/internal/platform/discord"
+
 type Config struct {
-	AWS struct {
-		SNS struct {
-			TopicArn string `mapstructure:"topicArn"`
-		} `mapstructure:"sns"`
-	} `mapstructure:"aws"`
+	Discord discord.Config `mapstructure:"discord"`
 }

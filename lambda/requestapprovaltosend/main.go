@@ -11,12 +11,13 @@ import (
 	"github.com/Bouzomgi/nycares-project-welcomer/internal/config"
 	"github.com/Bouzomgi/nycares-project-welcomer/internal/models"
 	"github.com/Bouzomgi/nycares-project-welcomer/internal/platform/awsconfig"
+	"github.com/Bouzomgi/nycares-project-welcomer/internal/platform/discord"
+	dynamoservice "github.com/Bouzomgi/nycares-project-welcomer/internal/platform/dynamo/service"
 	s3service "github.com/Bouzomgi/nycares-project-welcomer/internal/platform/s3"
-	snsservice "github.com/Bouzomgi/nycares-project-welcomer/internal/platform/sns"
 	"github.com/aws/aws-lambda-go/lambda"
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-	"github.com/aws/aws-sdk-go-v2/service/sns"
 )
 
 func buildHandler() (*RequestApprovalHandler, error) {
@@ -31,8 +32,7 @@ func buildHandler() (*RequestApprovalHandler, error) {
 		return nil, err
 	}
 
-	snsClient := sns.NewFromConfig(awsCfg)
-	snsSvc := snsservice.NewSNSService(snsClient, cfg.AWS.SNS.TopicArn)
+	dynamoSvc := dynamoservice.NewDynamoService(dynamodb.NewFromConfig(awsCfg), cfg.AWS.Dynamo.TableName)
 
 	s3Opts := []func(*s3.Options){}
 	if cfg.AWS.S3.Endpoint != "" {
@@ -44,7 +44,7 @@ func buildHandler() (*RequestApprovalHandler, error) {
 	s3Client := s3.NewFromConfig(awsCfg, s3Opts...)
 	s3Svc := s3service.NewS3Service(s3Client, cfg.AWS.S3.BucketName)
 
-	usecase := ra.NewRequestApprovalUseCase(snsSvc, s3Svc, cfg.AWS.SF.ApprovalSecret)
+	usecase := ra.NewRequestApprovalUseCase(discord.NewClient(cfg.Discord), s3Svc, dynamoSvc)
 	return NewRequestApprovalHandler(usecase, cfg), nil
 }
 

@@ -5,19 +5,17 @@ import (
 	"fmt"
 
 	"github.com/Bouzomgi/nycares-project-welcomer/internal/domain"
-	"github.com/Bouzomgi/nycares-project-welcomer/internal/email"
-	snsservice "github.com/Bouzomgi/nycares-project-welcomer/internal/platform/sns"
+	"github.com/Bouzomgi/nycares-project-welcomer/internal/notify"
+	"github.com/Bouzomgi/nycares-project-welcomer/internal/platform/discord"
 	"github.com/Bouzomgi/nycares-project-welcomer/internal/utils"
 )
 
 type NotifyCompletionUseCase struct {
-	snsSrv snsservice.NotificationService
+	poster discord.Poster
 }
 
-func NewNotifyCompletionUseCase(snsSrv snsservice.NotificationService) *NotifyCompletionUseCase {
-	return &NotifyCompletionUseCase{
-		snsSrv: snsSrv,
-	}
+func NewNotifyCompletionUseCase(poster discord.Poster) *NotifyCompletionUseCase {
+	return &NotifyCompletionUseCase{poster: poster}
 }
 
 func (u *NotifyCompletionUseCase) Execute(
@@ -27,24 +25,9 @@ func (u *NotifyCompletionUseCase) Execute(
 	mockMode bool,
 	pinError string,
 ) error {
-
-	projectDate := utils.DateToString(project.Date)
-	subject, plainText, htmlBody, err := email.Completion(notificationType.String(), project.Name, projectDate, mockMode)
-	if err != nil {
-		return fmt.Errorf("failed to render completion email: %w", err)
+	msg := notify.Completion(notificationType.String(), project.Name, utils.DateToString(project.Date), mockMode, pinError)
+	if err := u.poster.PostMessage(ctx, msg); err != nil {
+		return fmt.Errorf("failed to post completion notification: %w", err)
 	}
-
-	if pinError != "" {
-		subject = "Message sent, but not pinned"
-		warning := "The message was sent but could not be pinned. Pin it by hand; do not resend."
-		plainText += "\n\n" + warning
-		htmlBody += "<p><strong>" + warning + "</strong></p>"
-	}
-
-	_, err = u.snsSrv.PublishHTMLEmailNotification(ctx, plainText, htmlBody, subject)
-	if err != nil {
-		return fmt.Errorf("failed to publish completion notification: %w", err)
-	}
-
 	return nil
 }
