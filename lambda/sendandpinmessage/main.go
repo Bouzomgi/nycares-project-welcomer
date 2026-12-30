@@ -9,6 +9,7 @@ import (
 
 	spm "github.com/Bouzomgi/nycares-project-welcomer/internal/app/sendandpinmessage"
 	"github.com/Bouzomgi/nycares-project-welcomer/internal/config"
+	"github.com/Bouzomgi/nycares-project-welcomer/internal/domain"
 	"github.com/Bouzomgi/nycares-project-welcomer/internal/endpoints"
 	"github.com/Bouzomgi/nycares-project-welcomer/internal/models"
 	"github.com/Bouzomgi/nycares-project-welcomer/internal/platform/awsconfig"
@@ -36,11 +37,6 @@ func buildHandler() (*SendAndPinMessageHandler, error) {
 		baseUrl = cfg.Api.BaseUrl
 	}
 
-	httpSvc, err := httpservice.NewHttpService(baseUrl)
-	if err != nil {
-		return nil, err
-	}
-
 	s3Opts := []func(*s3.Options){}
 	if cfg.AWS.S3.Endpoint != "" {
 		s3Opts = append(s3Opts, func(o *s3.Options) {
@@ -51,7 +47,16 @@ func buildHandler() (*SendAndPinMessageHandler, error) {
 	s3Client := s3.NewFromConfig(awsCfg, s3Opts...)
 	s3Svc := s3service.NewS3Service(s3Client, cfg.AWS.S3.BucketName)
 
-	usecase := spm.NewSendAndPinMessageUseCase(s3Svc, httpSvc)
+	creds := domain.Credentials{Username: cfg.Account.Username, Password: cfg.Account.Password}
+	if cfg.Mock.SendMessage {
+		// The mock server accepts anything; don't send it the real password.
+		creds = domain.Credentials{Username: "mock", Password: "mock"}
+	}
+
+	// A new session per send, so a warm Lambda never reuses old cookies.
+	newSession := func() (spm.Session, error) { return httpservice.NewHttpService(baseUrl) }
+
+	usecase := spm.NewSendAndPinMessageUseCase(s3Svc, newSession, creds)
 	return NewSendAndPinMessageHandler(usecase, cfg), nil
 }
 
