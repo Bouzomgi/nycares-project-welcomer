@@ -384,14 +384,15 @@
         }
       },
       "ResultSelector": {
-        "failed.$": "$[*].iterationFailed"
+        "results.$": "$",
+        "failure": { "iterationFailed": true }
       },
       "Next": "CountProjectFailures"
     },
     "CountProjectFailures": {
       "Type": "Pass",
       "Parameters": {
-        "any.$": "States.ArrayContains($.failed, true)"
+        "any.$": "States.ArrayContains($.results, $.failure)"
       },
       "Next": "AnyProjectFailed"
     },
