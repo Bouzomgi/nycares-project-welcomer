@@ -176,8 +176,8 @@
           "RequestApprovalToSend": {
             "Type": "Task",
             "Resource": "arn:aws:states:::lambda:invoke.waitForTaskToken",
-            "TimeoutSeconds": 86400,
-            "Comment": "86400 seconds = 24 hours approval window",
+            "TimeoutSeconds": 84600,
+            "Comment": "23.5 hours, so an approval has expired before the next daily run",
             "Parameters": {
               "FunctionName": "${RequestApprovalToSendLambdaArn}",
               "Payload": {
@@ -298,6 +298,14 @@
             "InputPath": "$",
             "ResultPath": "$",
             "Next": "NotifyCompletion",
+            "Retry": [
+              {
+                "ErrorEquals": ["States.ALL"],
+                "MaxAttempts": 5,
+                "IntervalSeconds": 2,
+                "BackoffRate": 2
+              }
+            ],
             "Catch": [
               {
                 "ErrorEquals": ["States.ALL"],

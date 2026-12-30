@@ -53,6 +53,7 @@ func (h *RecordMessageHandler) Handle(ctx context.Context, input models.RecordMe
 		MessageToSend:               input.MessageToSend,
 		RecordedProjectNotification: outputProjectNotification,
 		ExecutionId:                 input.ExecutionId,
+		PinError:                    input.PinError,
 	}
 
 	return output, nil
