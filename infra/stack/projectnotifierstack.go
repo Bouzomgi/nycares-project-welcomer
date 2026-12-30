@@ -387,9 +387,10 @@ func ProjectNotifierStack(scope constructs.Construct, id string, props *LambdaSt
 		DefinitionBody:          awsstepfunctions.DefinitionBody_FromFile(jsii.String("DailyProjectNotificationWorkflow.json"), nil),
 		DefinitionSubstitutions: &definitionSubs,
 		Logs: &awsstepfunctions.LogOptions{
-			Destination:          stateMachineLogGroup,
-			Level:                awsstepfunctions.LogLevel_ALL,
-			IncludeExecutionData: jsii.Bool(true),
+			Destination: stateMachineLogGroup,
+			Level:       awsstepfunctions.LogLevel_ERROR,
+			// State carries auth cookies and task tokens, so keep it out of logs.
+			IncludeExecutionData: jsii.Bool(false),
 		},
 	})
 
