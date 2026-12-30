@@ -356,14 +356,16 @@
             "Next": "ProjectWorkflowFailed"
           },
           "ProjectWorkflowFailed": {
-            "Type": "Fail",
-            "Error": "ProjectWorkflowFailed",
-            "Cause": "A project workflow step failed and was reported to the DLQ notifier"
+            "Type": "Pass",
+            "Comment": "Ends this iteration without failing the Map, so other projects continue",
+            "Result": { "iterationFailed": true },
+            "End": true
           },
           "ProjectDLQNotifierFailed": {
-            "Type": "Fail",
-            "Error": "DLQNotifierFailed",
-            "Cause": "DLQNotifier failed to report the error after retries"
+            "Type": "Pass",
+            "Comment": "The failure could not be reported; still counted by CountProjectFailures",
+            "Result": { "iterationFailed": true },
+            "End": true
           },
           "EndProjectIteration": {
             "Type": "Pass",
@@ -371,7 +373,33 @@
           }
         }
       },
-      "Next": "EndWorkflow"
+      "ResultSelector": {
+        "failed.$": "$[?(@.iterationFailed==true)]"
+      },
+      "Next": "CountProjectFailures"
+    },
+    "CountProjectFailures": {
+      "Type": "Pass",
+      "Parameters": {
+        "count.$": "States.ArrayLength($.failed)"
+      },
+      "Next": "AnyProjectFailed"
+    },
+    "AnyProjectFailed": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.count",
+          "NumericGreaterThan": 0,
+          "Next": "SomeProjectsFailed"
+        }
+      ],
+      "Default": "EndWorkflow"
+    },
+    "SomeProjectsFailed": {
+      "Type": "Fail",
+      "Error": "ProjectWorkflowFailed",
+      "Cause": "One or more projects failed; see the DLQ notifications"
     },
     "EndWorkflow": {
       "Type": "Pass",
