@@ -4,6 +4,13 @@ type Config struct {
 	Api struct {
 		BaseUrl string `mapstructure:"base_url,omitempty"`
 	} `mapstructure:"api"`
+	Account struct {
+		Username string `mapstructure:"username"`
+		Password string `mapstructure:"password"`
+	} `mapstructure:"account"`
+	Mock struct {
+		SendMessage bool `mapstructure:"sendMessage,omitempty"`
+	} `mapstructure:"mock"`
 	AWS struct {
 		Credentials struct {
 			AccessKeyID     string `mapstructure:"accessKeyID,omitempty"`
