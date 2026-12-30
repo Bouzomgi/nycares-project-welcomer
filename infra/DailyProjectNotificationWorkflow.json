@@ -326,6 +326,7 @@
             "Type": "Task",
             "Resource": "${NotifyCompletionLambdaArn}",
             "InputPath": "$",
+            "ResultSelector": { "iterationFailed": false },
             "End": true,
             "Catch": [
               {
@@ -377,19 +378,20 @@
           },
           "EndProjectIteration": {
             "Type": "Pass",
+            "Result": { "iterationFailed": false },
             "End": true
           }
         }
       },
       "ResultSelector": {
-        "failed.$": "$[?(@.iterationFailed==true)]"
+        "failed.$": "$[*].iterationFailed"
       },
       "Next": "CountProjectFailures"
     },
     "CountProjectFailures": {
       "Type": "Pass",
       "Parameters": {
-        "count.$": "States.ArrayLength($.failed)"
+        "any.$": "States.ArrayContains($.failed, true)"
       },
       "Next": "AnyProjectFailed"
     },
@@ -397,8 +399,8 @@
       "Type": "Choice",
       "Choices": [
         {
-          "Variable": "$.count",
-          "NumericGreaterThan": 0,
+          "Variable": "$.any",
+          "BooleanEquals": true,
           "Next": "SomeProjectsFailed"
         }
       ],
