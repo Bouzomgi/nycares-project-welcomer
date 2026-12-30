@@ -255,7 +255,7 @@ func (tc *testClients) getNotification(projectName, projectDate string) (map[str
 		TableName: aws.String(dynamoTableName),
 		Key: map[string]types.AttributeValue{
 			"ProjectName": &types.AttributeValueMemberS{Value: projectName},
-			"ProjectDate": &types.AttributeValueMemberS{Value: projectDate},
+			"ProjectDate": &types.AttributeValueMemberS{Value: projectDate + "#" + testProjectId},
 		},
 	})
 	if err != nil {
@@ -264,17 +264,20 @@ func (tc *testClients) getNotification(projectName, projectDate string) (map[str
 	return result.Item, nil
 }
 
+// deleteNotification removes both the current and the date-only legacy record.
 func (tc *testClients) deleteNotification(projectName, projectDate string) error {
 	ctx := context.Background()
-	_, err := tc.dynamoClient.DeleteItem(ctx, &dynamodb.DeleteItemInput{
-		TableName: aws.String(dynamoTableName),
-		Key: map[string]types.AttributeValue{
-			"ProjectName": &types.AttributeValueMemberS{Value: projectName},
-			"ProjectDate": &types.AttributeValueMemberS{Value: projectDate},
-		},
-	})
-	if err != nil {
-		return fmt.Errorf("failed to delete DynamoDB item: %w", err)
+	for _, sortKey := range []string{projectDate, projectDate + "#" + testProjectId} {
+		_, err := tc.dynamoClient.DeleteItem(ctx, &dynamodb.DeleteItemInput{
+			TableName: aws.String(dynamoTableName),
+			Key: map[string]types.AttributeValue{
+				"ProjectName": &types.AttributeValueMemberS{Value: projectName},
+				"ProjectDate": &types.AttributeValueMemberS{Value: sortKey},
+			},
+		})
+		if err != nil {
+			return fmt.Errorf("failed to delete DynamoDB item: %w", err)
+		}
 	}
 	return nil
 }
