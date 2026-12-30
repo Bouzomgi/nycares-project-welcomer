@@ -47,7 +47,7 @@ The CDK stack defines 12 Lambda functions, plus a mock server Lambda when `DEPLO
 2. **FetchProjects** → fetch upcoming and today's projects (merges `/upcoming` + `/today` endpoints, deduplicated by project ID)
 
 **Per-project (Map iterator):**
-1. **RouteProject** → skip logic (NotTeamLeader, ProjectCancelled, ProjectTooFar, AllNotificationsSent, NotificationsDisabled) + notification type decision (7+ days = welcome, 2+ days = reminder, post-project = thankYou); reads DynamoDB
+1. **RouteProject** → skip logic (NotTeamLeader, ProjectCancelled, ProjectTooFar, AllNotificationsSent, NotificationsDisabled) + notification type decision (7+ days = welcome, 2+ days = reminder, post-project = thankYou, off unless `NYCARES_THANKYOUENABLED=true`); reads DynamoDB
 2. Then one of:
    - **ComputePreProjectMessage** → welcome/reminder: resolves the S3 template ref
    - **GenerateThankYouMessage** → thank-you: generates text with Bedrock from writing samples in S3; also used to regenerate

@@ -48,7 +48,7 @@ func buildHandler() (*RouteProjectHandler, error) {
 		currentDate = &t
 	}
 
-	usecase := rp.NewRouteProjectUseCase(dynamoSvc, currentDate, cfg.ThankYouJitterMaxMinutes)
+	usecase := rp.NewRouteProjectUseCase(dynamoSvc, currentDate, cfg.ThankYouJitterMaxMinutes, cfg.ThankYouEnabled)
 	return NewRouteProjectHandler(usecase, cfg), nil
 }
 

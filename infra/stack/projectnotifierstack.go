@@ -137,6 +137,7 @@ func ProjectNotifierStack(scope constructs.Construct, id string, props *LambdaSt
 	passthroughEnvVars := []string{
 		"NYCARES_API_BASE_URL",
 		"NYCARES_CURRENT_DATE",
+		"NYCARES_THANKYOUENABLED",
 		"NYCARES_MOCK_SENDMESSAGE",
 		"NYCARES_MOCK_GENERATETHANKYOU",
 		"NYCARES_DISCORD_APIBASEURL",
@@ -158,6 +159,8 @@ func ProjectNotifierStack(scope constructs.Construct, id string, props *LambdaSt
 	// override for production is applied after the lambda loop below.
 	if props != nil && props.MockServerUrl != nil && suffix != "" {
 		(*sharedEnv)["NYCARES_API_BASE_URL"] = props.MockServerUrl
+		// Keep the thank-you path covered by e2e tests even while it is off in production.
+		(*sharedEnv)["NYCARES_THANKYOUENABLED"] = jsii.String("true")
 		// Test environments never post to the real Discord. These take
 		// precedence over the parameters in SSM.
 		(*sharedEnv)["NYCARES_DISCORD_APIBASEURL"] = jsii.String(*props.MockServerUrl + "discord")

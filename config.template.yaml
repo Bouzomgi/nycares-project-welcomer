@@ -24,6 +24,7 @@ discord:
   allowedUserIds: ""  # NYCARES_DISCORD_ALLOWEDUSERIDS (comma-separated)
   apiBaseUrl: ""      # NYCARES_DISCORD_APIBASEURL (optional, for tests)
 
+thankYouEnabled: false # NYCARES_THANKYOUENABLED - thank-you messages are off by default
 currentDate: "" # NYCARES_CURRENTDATE (optional, format: YYYY-MM-DD)
 thankYouJitterMaxMinutes: 15 # NYCARES_THANKYOUJITTERMAXMINUTES (optional, default: 15)
 

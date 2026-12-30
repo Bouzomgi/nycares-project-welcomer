@@ -61,6 +61,8 @@ sequenceDiagram
 | Reminder | 2 days before → project date        |
 | ThankYou | 1 hour after project end            |
 
+ThankYou messages are **off by default**. Set `NYCARES_THANKYOUENABLED=true` at deploy time to turn them on.
+
 Each project (identified by name + date) receives at most one of each message type. State is tracked in DynamoDB. Message templates support `{{projectName}}` interpolation.
 
 ## Project Structure
