@@ -15,10 +15,10 @@ This is a Go/CDK project deployed to AWS. Primary languages: Go for Lambda funct
 ### Build all lambdas
 
 ```bash
-docker compose up --build
+make build
 ```
 
-This compiles the Lambda functions in parallel via Docker (`CGO_ENABLED=0 GOOS=linux GOARCH=arm64`). Output goes to `lambda-build/`.
+This cross-compiles the Lambda functions on the host (`CGO_ENABLED=0 GOOS=linux GOARCH=arm64`; override with `LAMBDA_GOARCH`). Output goes to `lambda-build/`. `make up` runs it before starting LocalStack, so use it rather than `docker compose up`.
 
 ### Run tests
 
