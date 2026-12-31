@@ -12,7 +12,7 @@ sequenceDiagram
     participant Login as Login Lambda
     participant Fetch as FetchProjects Lambda
     participant RouteProject as RouteProject Lambda
-    participant Compute as ComputeMessage Lambda
+    participant Compute as ComputePreProjectMessage /<br/>GenerateThankYouMessage
     participant Request as RequestApproval Lambda
     participant User as Approver (SNS)
     participant Callback as ApprovalCallback Lambda
@@ -33,8 +33,8 @@ sequenceDiagram
             RouteProject-->>SF: Skip (EndProjectIteration)
         else Welcome, Reminder, or ThankYou needed
             RouteProject-->>SF: Message type + targetSendTime
-            SF->>Compute: Resolve S3 template ref
-            Compute-->>SF: S3 ref
+            SF->>Compute: Resolve template, or generate thank-you
+            Compute-->>SF: S3 ref or generated text
 
             note over SF: ThankYou only: Wait until 1h after project end
             SF->>Request: Publish approval request (SNS)
@@ -66,7 +66,7 @@ Each project (identified by name + date) receives at most one of each message ty
 ## Project Structure
 
 ```
-├── lambda/                  # 9 Lambda entry points + approval callback
+├── lambda/                  # 12 Lambda entry points
 ├── internal/
 │   ├── app/                 # Use cases (one per Lambda)
 │   ├── domain/              # Domain models (Auth, Project, Notification)
@@ -76,7 +76,7 @@ Each project (identified by name + date) receives at most one of each message ty
 │   ├── endpoints/           # API URL constants
 │   └── mockserver/          # Local mock of NYCares API
 ├── infra/                   # AWS CDK stack (Go)
-├── e2e/                     # E2E tests (run against LocalStack)
+├── e2e/                     # E2E tests (LocalStack locally, AWS in CI)
 ├── seed/                    # S3 seed data for local dev
 └── docker-compose.yaml      # LocalStack + mock server + CDK deploy + S3 seeding
 ```
@@ -151,7 +151,7 @@ Locally, config loads from `config.yaml`. In Lambda, environment variables with 
 
 ## CI/CD
 
-- **PR to main:** Format check, unit tests, e2e tests (via Docker Compose + LocalStack)
+- **PR to main:** Format check, vet, unit tests, and e2e tests against an ephemeral `-ci` stack in AWS (removed by the hourly cleanup workflow after 24 idle hours)
 - **Push to main:** CDK deploy to AWS
 
 ## Tear Down
