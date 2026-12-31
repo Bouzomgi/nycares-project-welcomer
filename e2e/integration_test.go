@@ -10,8 +10,9 @@ import (
 )
 
 const (
-	testProjectName = "Test Project"
-	testProjectId   = "a1Bxx0000001XYZAAA"
+	testProjectName  = "Test Project"
+	testProjectId    = "a1Bxx0000001XYZAAA"
+	failingProjectId = "a1Bxx0000001XYZBBB"
 )
 
 func TestFeatures(t *testing.T) {
