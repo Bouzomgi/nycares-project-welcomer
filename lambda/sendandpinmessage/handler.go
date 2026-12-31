@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 
 	spm "github.com/Bouzomgi/nycares-project-welcomer/internal/app/sendandpinmessage"
@@ -27,7 +28,12 @@ func (h *SendAndPinMessageHandler) Handle(ctx context.Context, input models.Send
 	auth := models.ConvertAuth(input.Auth)
 
 	err := h.usecase.Execute(ctx, auth, input.ExistingProjectNotification.Id, input.ExistingProjectNotification.ChannelId, input.MessageToSend.TemplateRef, input.MessageToSend.GeneratedContent, input.ExistingProjectNotification.Name)
-	if err != nil {
+	var pinErr *spm.PinError
+	if errors.As(err, &pinErr) {
+		// Failing here would skip RecordMessage and let a later run send again.
+		slog.Warn("sendandpinmessage sent but not pinned", "executionId", input.ExecutionId, "error", pinErr)
+		input.PinError = pinErr.Error()
+	} else if err != nil {
 		slog.Error("sendandpinmessage failed", "executionId", input.ExecutionId, "error", err)
 		return models.SendAndPinMessageOutput{}, err
 	}
