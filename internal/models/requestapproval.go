@@ -6,6 +6,7 @@ type RequestApprovalInput struct {
 	ExistingProjectNotification projectNotification `json:"existingProjectNotification"`
 	MessageToSend               message             `json:"message"`
 	ExecutionId                 string              `json:"executionId"`
+	PinError                    string              `json:"pinError,omitempty"`
 }
 
 type RequestApprovalOutput struct {
@@ -13,4 +14,5 @@ type RequestApprovalOutput struct {
 	ExistingProjectNotification projectNotification `json:"existingProjectNotification"`
 	MessageToSend               message             `json:"message"`
 	ExecutionId                 string              `json:"executionId"`
+	PinError                    string              `json:"pinError,omitempty"`
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-cdk-go/awscdk/v2/awseventstargets"
 	"github.com/aws/aws-cdk-go/awscdk/v2/awsiam"
 	"github.com/aws/aws-cdk-go/awscdk/v2/awslambda"
+	"github.com/aws/aws-cdk-go/awscdk/v2/awslambdadestinations"
 	"github.com/aws/aws-cdk-go/awscdk/v2/awslogs"
 	"github.com/aws/aws-cdk-go/awscdk/v2/awss3"
 	"github.com/aws/aws-cdk-go/awscdk/v2/awss3assets"
@@ -336,6 +337,14 @@ func ProjectNotifierStack(scope constructs.Construct, id string, props *LambdaSt
 
 	// --- SES Forwarder Lambda ---
 
+	// Holds events the forwarder could not deliver: both SNS delivery failures and
+	// invocations that still fail after Lambda's retries.
+	sesForwarderDLQ := awssqs.NewQueue(stack, jsii.String("SESForwarderDLQ"), &awssqs.QueueProps{
+		QueueName:       jsii.String("ses-forwarder-dlq" + suffix),
+		RetentionPeriod: awscdk.Duration_Days(jsii.Number(14)),
+		RemovalPolicy:   awscdk.RemovalPolicy_DESTROY,
+	})
+
 	sesForwarderFn := awslambda.NewFunction(stack, jsii.String("SESForwarder"), &awslambda.FunctionProps{
 		Runtime:                      awslambda.Runtime_PROVIDED_AL2023(),
 		Handler:                      jsii.String("bootstrap"),
@@ -346,6 +355,8 @@ func ProjectNotifierStack(scope constructs.Construct, id string, props *LambdaSt
 		Environment:                  sharedEnv,
 		LogGroup:                     lambdaLogGroup(stack, "SESForwarderLogGroup", "/aws/lambda/ses-forwarder"+suffix),
 		ReservedConcurrentExecutions: jsii.Number(5), // SES sandbox send rate limit
+		RetryAttempts:                jsii.Number(2),
+		OnFailure:                    awslambdadestinations.NewSqsDestination(sesForwarderDLQ),
 	})
 
 	sesForwarderFn.AddToRolePolicy(awsiam.NewPolicyStatement(&awsiam.PolicyStatementProps{
@@ -357,16 +368,9 @@ func ProjectNotifierStack(scope constructs.Construct, id string, props *LambdaSt
 		Resources: jsii.Strings(ssmArn),
 	}))
 
-	sesForwarderDLQ := awssqs.NewQueue(stack, jsii.String("SESForwarderDLQ"), &awssqs.QueueProps{
-		QueueName:       jsii.String("ses-forwarder-dlq" + suffix),
-		RetentionPeriod: awscdk.Duration_Days(jsii.Number(14)),
-		RemovalPolicy:   awscdk.RemovalPolicy_DESTROY,
-	})
-
 	topic.AddSubscription(awssnssubscriptions.NewLambdaSubscription(sesForwarderFn, &awssnssubscriptions.LambdaSubscriptionProps{
 		DeadLetterQueue: sesForwarderDLQ,
 	}))
-	topic.GrantPublish(sesForwarderFn)
 
 	// --- Step Functions State Machine ---
 
@@ -387,9 +391,10 @@ func ProjectNotifierStack(scope constructs.Construct, id string, props *LambdaSt
 		DefinitionBody:          awsstepfunctions.DefinitionBody_FromFile(jsii.String("DailyProjectNotificationWorkflow.json"), nil),
 		DefinitionSubstitutions: &definitionSubs,
 		Logs: &awsstepfunctions.LogOptions{
-			Destination:          stateMachineLogGroup,
-			Level:                awsstepfunctions.LogLevel_ALL,
-			IncludeExecutionData: jsii.Bool(true),
+			Destination: stateMachineLogGroup,
+			Level:       awsstepfunctions.LogLevel_ERROR,
+			// State carries auth cookies and task tokens, so keep it out of logs.
+			IncludeExecutionData: jsii.Bool(false),
 		},
 	})
 
@@ -498,6 +503,30 @@ func ProjectNotifierStack(scope constructs.Construct, id string, props *LambdaSt
 		TreatMissingData:   awscloudwatch.TreatMissingData_NOT_BREACHING,
 	})
 	apiClientErrorAlarm.AddAlarmAction(alarmAction)
+
+	// Forwarder failures and runaway invocation. The workflow publishes only a
+	// few emails a day, so hundreds of invocations means something is looping.
+	forwarderErrorAlarm := awscloudwatch.NewAlarm(stack, jsii.String("SESForwarderErrorAlarm"), &awscloudwatch.AlarmProps{
+		AlarmName:          jsii.String("ses-forwarder-errors" + suffix),
+		AlarmDescription:   jsii.String("SES forwarder is failing to send email"),
+		Metric:             sesForwarderFn.MetricErrors(fiveMin),
+		Threshold:          jsii.Number(1),
+		EvaluationPeriods:  jsii.Number(1),
+		ComparisonOperator: awscloudwatch.ComparisonOperator_GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+		TreatMissingData:   awscloudwatch.TreatMissingData_NOT_BREACHING,
+	})
+	forwarderErrorAlarm.AddAlarmAction(alarmAction)
+
+	forwarderVolumeAlarm := awscloudwatch.NewAlarm(stack, jsii.String("SESForwarderVolumeAlarm"), &awscloudwatch.AlarmProps{
+		AlarmName:          jsii.String("ses-forwarder-invocations" + suffix),
+		AlarmDescription:   jsii.String("SES forwarder is being invoked far more often than expected"),
+		Metric:             sesForwarderFn.MetricInvocations(fiveMin),
+		Threshold:          jsii.Number(100),
+		EvaluationPeriods:  jsii.Number(1),
+		ComparisonOperator: awscloudwatch.ComparisonOperator_GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+		TreatMissingData:   awscloudwatch.TreatMissingData_NOT_BREACHING,
+	})
+	forwarderVolumeAlarm.AddAlarmAction(alarmAction)
 
 	// SES bounce rate
 	sesBounceAlarm := awscloudwatch.NewAlarm(stack, jsii.String("SESBounceAlarm"), &awscloudwatch.AlarmProps{

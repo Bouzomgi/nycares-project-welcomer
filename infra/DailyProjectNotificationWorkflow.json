@@ -176,8 +176,8 @@
           "RequestApprovalToSend": {
             "Type": "Task",
             "Resource": "arn:aws:states:::lambda:invoke.waitForTaskToken",
-            "TimeoutSeconds": 86400,
-            "Comment": "86400 seconds = 24 hours approval window",
+            "TimeoutSeconds": 84600,
+            "Comment": "23.5 hours, so an approval has expired before the next daily run",
             "Parameters": {
               "FunctionName": "${RequestApprovalToSendLambdaArn}",
               "Payload": {
@@ -298,6 +298,14 @@
             "InputPath": "$",
             "ResultPath": "$",
             "Next": "NotifyCompletion",
+            "Retry": [
+              {
+                "ErrorEquals": ["States.ALL"],
+                "MaxAttempts": 5,
+                "IntervalSeconds": 2,
+                "BackoffRate": 2
+              }
+            ],
             "Catch": [
               {
                 "ErrorEquals": ["States.ALL"],
@@ -318,6 +326,7 @@
             "Type": "Task",
             "Resource": "${NotifyCompletionLambdaArn}",
             "InputPath": "$",
+            "ResultSelector": { "iterationFailed": false },
             "End": true,
             "Catch": [
               {
@@ -356,22 +365,52 @@
             "Next": "ProjectWorkflowFailed"
           },
           "ProjectWorkflowFailed": {
-            "Type": "Fail",
-            "Error": "ProjectWorkflowFailed",
-            "Cause": "A project workflow step failed and was reported to the DLQ notifier"
+            "Type": "Pass",
+            "Comment": "Ends this iteration without failing the Map, so other projects continue",
+            "Result": { "iterationFailed": true },
+            "End": true
           },
           "ProjectDLQNotifierFailed": {
-            "Type": "Fail",
-            "Error": "DLQNotifierFailed",
-            "Cause": "DLQNotifier failed to report the error after retries"
+            "Type": "Pass",
+            "Comment": "The failure could not be reported; still counted by CountProjectFailures",
+            "Result": { "iterationFailed": true },
+            "End": true
           },
           "EndProjectIteration": {
             "Type": "Pass",
+            "Result": { "iterationFailed": false },
             "End": true
           }
         }
       },
-      "Next": "EndWorkflow"
+      "ResultSelector": {
+        "results.$": "$",
+        "failure": { "iterationFailed": true }
+      },
+      "Next": "CountProjectFailures"
+    },
+    "CountProjectFailures": {
+      "Type": "Pass",
+      "Parameters": {
+        "any.$": "States.ArrayContains($.results, $.failure)"
+      },
+      "Next": "AnyProjectFailed"
+    },
+    "AnyProjectFailed": {
+      "Type": "Choice",
+      "Choices": [
+        {
+          "Variable": "$.any",
+          "BooleanEquals": true,
+          "Next": "SomeProjectsFailed"
+        }
+      ],
+      "Default": "EndWorkflow"
+    },
+    "SomeProjectsFailed": {
+      "Type": "Fail",
+      "Error": "ProjectWorkflowFailed",
+      "Cause": "One or more projects failed; see the DLQ notifications"
     },
     "EndWorkflow": {
       "Type": "Pass",

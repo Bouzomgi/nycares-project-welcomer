@@ -8,4 +8,5 @@ type RecordMessageOutput struct {
 	MessageToSend               message             `json:"message"`
 	RecordedProjectNotification projectNotification `json:"recordedProjectNotification"`
 	ExecutionId                 string              `json:"executionId"`
+	PinError                    string              `json:"pinError,omitempty"`
 }
