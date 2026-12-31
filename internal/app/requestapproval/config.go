@@ -1,14 +1,13 @@
 package requestapproval
 
+import "github.com/Bouzomgi/nycares-project-welcomer/internal/platform/discord"
+
 type Config struct {
-	AWS struct {
-		SNS struct {
-			TopicArn string `mapstructure:"topicArn"`
-		} `mapstructure:"sns"`
-		SF struct {
-			CallbackEndpoint string `mapstructure:"callbackEndpoint"`
-			ApprovalSecret   string `mapstructure:"approvalSecret"`
-		} `mapstructure:"sf"`
+	Discord discord.Config `mapstructure:"discord"`
+	AWS     struct {
+		Dynamo struct {
+			TableName string `mapstructure:"tableName"`
+		} `mapstructure:"dynamo"`
 		S3 struct {
 			Endpoint   string `mapstructure:"endpoint,omitempty"`
 			BucketName string `mapstructure:"bucketName"`

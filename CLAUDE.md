@@ -34,7 +34,7 @@ cd infra && cdk deploy
 
 ### Run mock server (local dev)
 
-The mock server at [`internal/mockserver/`](internal/mockserver/CLAUDE.md) simulates the NYCares API. Used alongside LocalStack for local AWS services (S3, DynamoDB, SNS).
+The mock server at [`internal/mockserver/`](internal/mockserver/CLAUDE.md) simulates the NYCares API. Used alongside LocalStack for local AWS services (S3, DynamoDB). It also stands in for Discord.
 
 ## Architecture
 
@@ -51,10 +51,10 @@ The CDK stack defines 12 Lambda functions, plus a mock server Lambda when `DEPLO
 2. Then one of:
    - **ComputePreProjectMessage** → welcome/reminder: resolves the S3 template ref
    - **GenerateThankYouMessage** → thank-you: generates text with Bedrock from writing samples in S3; also used to regenerate
-3. **RequestApprovalToSend** → publishes to SNS; state machine pauses via `waitForTaskToken` callback (ThankYou messages first wait in `WaitForThankYouWindow` until 1 hour after project end)
+3. **RequestApprovalToSend** → posts to Discord with buttons; state machine pauses via `waitForTaskToken` callback (ThankYou messages first wait in `WaitForThankYouWindow` until 1 hour after project end)
 4. **SendAndPinMessage** → post message to project channel; interpolates `{{projectName}}` in template
 5. **RecordMessage** → update DynamoDB tracking
-6. **NotifyCompletion** → SNS success notification
+6. **NotifyCompletion** → Discord success notice
 7. **ProjectDLQNotifier** → error handler invoked from catch blocks in the Map iterator (same function as DLQNotifier)
 
 **Top-level error handler:**
@@ -62,14 +62,14 @@ The CDK stack defines 12 Lambda functions, plus a mock server Lambda when `DEPLO
 
 Two additional Lambdas support the workflow outside the state machine:
 
-- **ApprovalCallback** → API Gateway endpoint that receives the human approval decision and resumes the state machine via `SendTaskSuccess`/`SendTaskFailure`
-- **SESForwarder** → subscribed to the SNS notifications topic; forwards messages as HTML email via SES
+- **ApprovalCallback** → Discord interactions endpoint (verifies the Ed25519 signature) that receives the approval decision and resumes the state machine via `SendTaskSuccess`/`SendTaskFailure`
+- **OpsAlerts** → subscribed to the ops SNS topic; posts CloudWatch alarms to Discord
 
 ### Layered Structure
 
 - **`internal/domain/`** — Domain models: `Auth`, `Project`, `ProjectNotification`
 - **`internal/app/`** — Use cases per workflow step (one package per Lambda)
-- **`internal/platform/`** — AWS service integrations (S3, DynamoDB, SNS, HTTP with cookie jar)
+- **`internal/platform/`** — AWS service integrations (S3, DynamoDB, Discord, HTTP with cookie jar)
 - **`internal/models/`** — Lambda I/O models for Step Functions serialization
 - **`internal/config/`** — YAML config locally, env vars (`NYCARES_` prefix) in Lambda
 - **`lambda/`** — 12 entry points, each with `main.go` (init) + `handler.go` (logic)
@@ -86,7 +86,7 @@ Auth cookies, project metadata, message type, and task tokens are passed through
 
 ## Configuration
 
-Config loads from `config.yaml` locally or environment variables in Lambda (auto-detected). See `config.template.yaml` for structure. Key sections: `aws` (dynamo, s3, sns endpoints), `account` (credentials).
+Config loads from `config.yaml` locally or environment variables in Lambda (auto-detected). See `config.template.yaml` for structure. Key sections: `aws` (dynamo, s3 endpoints), `account` (credentials), `discord` (see README).
 
 ## Development Workflow
 
@@ -95,7 +95,7 @@ Always run `gofmt -w .` from both the repo root and `infra/` before every commit
 ## Key Dependencies
 
 - `aws-lambda-go` — Lambda runtime
-- `aws-sdk-go-v2` — S3, DynamoDB, SNS, SES, SSM, Step Functions clients
+- `aws-sdk-go-v2` — S3, DynamoDB, SSM, Step Functions clients
 - `aws-cdk-go` — Infrastructure as code
 - `spf13/viper` — Config management
 - `gorilla/mux` — Mock server routing

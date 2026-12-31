@@ -7,10 +7,8 @@ import (
 	nc "github.com/Bouzomgi/nycares-project-welcomer/internal/app/notifycompletion"
 	"github.com/Bouzomgi/nycares-project-welcomer/internal/config"
 	"github.com/Bouzomgi/nycares-project-welcomer/internal/models"
-	"github.com/Bouzomgi/nycares-project-welcomer/internal/platform/awsconfig"
-	snsservice "github.com/Bouzomgi/nycares-project-welcomer/internal/platform/sns"
+	"github.com/Bouzomgi/nycares-project-welcomer/internal/platform/discord"
 	"github.com/aws/aws-lambda-go/lambda"
-	"github.com/aws/aws-sdk-go-v2/service/sns"
 )
 
 func buildHandler() (*NotifyCompletionHandler, error) {
@@ -19,17 +17,7 @@ func buildHandler() (*NotifyCompletionHandler, error) {
 		return nil, err
 	}
 
-	ctx := context.Background()
-	awsCfg, err := awsconfig.LoadAWSConfigFromConfig(ctx, cfg)
-	if err != nil {
-		return nil, err
-	}
-
-	snsClient := sns.NewFromConfig(awsCfg)
-
-	snsSvc := snsservice.NewSNSService(snsClient, cfg.AWS.SNS.TopicArn)
-
-	usecase := nc.NewNotifyCompletionUseCase(snsSvc)
+	usecase := nc.NewNotifyCompletionUseCase(discord.NewClient(cfg.Discord))
 	return NewNotifyCompletionHandler(usecase, cfg), nil
 }
 

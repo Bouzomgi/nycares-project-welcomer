@@ -5,19 +5,17 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/Bouzomgi/nycares-project-welcomer/internal/email"
 	"github.com/Bouzomgi/nycares-project-welcomer/internal/models"
-	snsservice "github.com/Bouzomgi/nycares-project-welcomer/internal/platform/sns"
+	"github.com/Bouzomgi/nycares-project-welcomer/internal/notify"
+	"github.com/Bouzomgi/nycares-project-welcomer/internal/platform/discord"
 )
 
 type DLQNotifierUseCase struct {
-	snsSrv snsservice.NotificationService
+	poster discord.Poster
 }
 
-func NewDLQNotifierUseCase(snsSrv snsservice.NotificationService) *DLQNotifierUseCase {
-	return &DLQNotifierUseCase{
-		snsSrv: snsSrv,
-	}
+func NewDLQNotifierUseCase(poster discord.Poster) *DLQNotifierUseCase {
+	return &DLQNotifierUseCase{poster: poster}
 }
 
 func (u *DLQNotifierUseCase) Execute(ctx context.Context, errorInfo models.DLQNotifierInput) error {
@@ -30,14 +28,8 @@ func (u *DLQNotifierUseCase) Execute(ctx context.Context, errorInfo models.DLQNo
 		errorMessage = cause.ErrorMessage
 	}
 
-	subject, plainText, htmlBody, err := email.WorkflowFailed(errorInfo.FailedStep, errorMessage)
-	if err != nil {
-		return fmt.Errorf("failed to render workflow failed email: %w", err)
-	}
-
-	_, err = u.snsSrv.PublishHTMLEmailNotification(ctx, plainText, htmlBody, subject)
-	if err != nil {
-		return fmt.Errorf("failed to publish DLQ notification: %w", err)
+	if err := u.poster.PostMessage(ctx, notify.WorkflowFailed(errorInfo.FailedStep, errorMessage)); err != nil {
+		return fmt.Errorf("failed to post DLQ notification: %w", err)
 	}
 
 	return nil

@@ -14,7 +14,7 @@ sequenceDiagram
     participant RouteProject as RouteProject Lambda
     participant Compute as ComputePreProjectMessage /<br/>GenerateThankYouMessage
     participant Request as RequestApproval Lambda
-    participant User as Approver (SNS)
+    participant User as Approver (Discord)
     participant Callback as ApprovalCallback Lambda
     participant Send as SendAndPin Lambda
     participant Record as RecordMessage Lambda
@@ -37,15 +37,15 @@ sequenceDiagram
             Compute-->>SF: S3 ref or generated text
 
             note over SF: ThankYou only: Wait until 1h after project end
-            SF->>Request: Publish approval request (SNS)
-            Request-->>User: Approve/Reject links
-            User->>Callback: Click approve or reject
+            SF->>Request: Post approval request (Discord)
+            Request-->>User: Message with buttons
+            User->>Callback: Click a button
             Callback->>SF: SendTaskSuccess / SendTaskFailure
 
             alt Approved
                 SF->>Send: Fetch template from S3, send & pin message
                 SF->>Record: Update DynamoDB
-                SF->>Notify: Send completion notification (SNS)
+                SF->>Notify: Post completion notice (Discord)
             else Rejected
                 SF->>DLQ: Send failure notification
             end
@@ -71,7 +71,7 @@ Each project (identified by name + date) receives at most one of each message ty
 │   ├── app/                 # Use cases (one per Lambda)
 │   ├── domain/              # Domain models (Auth, Project, Notification)
 │   ├── models/              # Lambda I/O serialization for Step Functions
-│   ├── platform/            # AWS service integrations (DynamoDB, S3, SNS, HTTP)
+│   ├── platform/            # AWS service integrations (DynamoDB, S3, Discord, HTTP)
 │   ├── config/              # YAML/env var config loader
 │   ├── endpoints/           # API URL constants
 │   └── mockserver/          # Local mock of NYCares API
@@ -134,6 +134,25 @@ Locally, config loads from `config.yaml`. In Lambda, environment variables with 
 |-------------------------|------------------------------------------------|
 | `NYCARES_CURRENT_DATE`  | Override current date (YYYY-MM-DD) for testing |
 | `NYCARES_API_BASE_URL`  | Override NYCares API base URL                  |
+
+## Discord Setup
+
+Notifications and approvals go to one Discord channel.
+
+1. Create an application at <https://discord.com/developers/applications> and add a bot.
+2. Invite it to your server with the `bot` scope and the *View Channel*, *Send Messages* and *Embed Links* permissions.
+3. Store these in SSM as `SecureString` parameters under `/nycares-project-welcomer/`:
+
+| Parameter | Where to find it |
+|-----------|------------------|
+| `NYCARES_DISCORD_BOTTOKEN` | Bot → Reset Token |
+| `NYCARES_DISCORD_PUBLICKEY` | General Information → Public Key |
+| `NYCARES_DISCORD_CHANNELID` | Right-click the channel → Copy Channel ID (needs Developer Mode) |
+| `NYCARES_DISCORD_ALLOWEDUSERIDS` | Your user ID; comma-separate several |
+
+4. Deploy, then paste the `DiscordInteractionsUrl` stack output into General Information → *Interactions Endpoint URL*. Discord checks it on save.
+
+Test stacks (`ENV_SUFFIX` set) post to the mock server instead.
 
 ## DynamoDB Schema
 

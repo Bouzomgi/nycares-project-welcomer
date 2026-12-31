@@ -17,7 +17,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     sh -c 'mkdir -p /build/login /build/fetchprojects /build/routeproject /build/computepreprojectmessage \
                     /build/generatethankyoumessage \
                     /build/requestapprovaltosend /build/sendandpinmessage /build/recordmessage \
-                    /build/notifycompletion /build/dlqnotifier /build/approvalcallback /build/sesforwarder \
+                    /build/notifycompletion /build/dlqnotifier /build/approvalcallback /build/opsalerts \
                     /build/mockserver && \
            go build -o /build/login/bootstrap ./lambda/login & \
            go build -o /build/fetchprojects/bootstrap ./lambda/fetchprojects & \
@@ -30,6 +30,6 @@ RUN --mount=type=cache,target=/go/pkg/mod \
            go build -o /build/notifycompletion/bootstrap ./lambda/notifycompletion & \
            go build -o /build/dlqnotifier/bootstrap ./lambda/dlqnotifier & \
            go build -o /build/approvalcallback/bootstrap ./lambda/approvalcallback & \
-           go build -o /build/sesforwarder/bootstrap ./lambda/sesforwarder & \
+           go build -o /build/opsalerts/bootstrap ./lambda/opsalerts & \
            go build -o /build/mockserver/bootstrap ./internal/mockserver & \
            wait $(jobs -p) || exit 1'

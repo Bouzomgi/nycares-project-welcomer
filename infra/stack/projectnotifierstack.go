@@ -14,13 +14,11 @@ import (
 	"github.com/aws/aws-cdk-go/awscdk/v2/awseventstargets"
 	"github.com/aws/aws-cdk-go/awscdk/v2/awsiam"
 	"github.com/aws/aws-cdk-go/awscdk/v2/awslambda"
-	"github.com/aws/aws-cdk-go/awscdk/v2/awslambdadestinations"
 	"github.com/aws/aws-cdk-go/awscdk/v2/awslogs"
 	"github.com/aws/aws-cdk-go/awscdk/v2/awss3"
 	"github.com/aws/aws-cdk-go/awscdk/v2/awss3assets"
 	"github.com/aws/aws-cdk-go/awscdk/v2/awssns"
 	"github.com/aws/aws-cdk-go/awscdk/v2/awssnssubscriptions"
-	"github.com/aws/aws-cdk-go/awscdk/v2/awssqs"
 	"github.com/aws/aws-cdk-go/awscdk/v2/awsstepfunctions"
 	"github.com/aws/constructs-go/constructs/v10"
 	"github.com/aws/jsii-runtime-go"
@@ -118,15 +116,6 @@ func ProjectNotifierStack(scope constructs.Construct, id string, props *LambdaSt
 		bucket = awss3.Bucket_FromBucketName(stack, jsii.String("MessageTemplates"), jsii.String(bucketName))
 	}
 
-	topic := awssns.NewTopic(stack, jsii.String("NotificationTopic"), &awssns.TopicProps{
-		TopicName: jsii.String("nycares-notifications" + suffix),
-	})
-
-	debugQueue := awssqs.NewQueue(stack, jsii.String("DebugNotificationQueue"), &awssqs.QueueProps{
-		QueueName: jsii.String("nycares-notifications-debug" + suffix),
-	})
-	topic.AddSubscription(awssnssubscriptions.NewSqsSubscription(debugQueue, nil))
-
 	// --- Shared environment variables ---
 	// Env var names must match viper config paths: prefix NYCARES_ + path with . replaced by _
 
@@ -136,7 +125,6 @@ func ProjectNotifierStack(scope constructs.Construct, id string, props *LambdaSt
 		"NYCARES_AWS_DYNAMO_TABLENAME": jsii.String(tableName),
 		"NYCARES_AWS_DYNAMO_REGION":    stack.Region(),
 		"NYCARES_AWS_S3_BUCKETNAME":    jsii.String(bucketName),
-		"NYCARES_AWS_SNS_TOPICARN":     topic.TopicArn(),
 		"NYCARES_SSM_PATH":             jsii.String(ssmPath),
 	}
 
@@ -151,8 +139,11 @@ func ProjectNotifierStack(scope constructs.Construct, id string, props *LambdaSt
 		"NYCARES_CURRENT_DATE",
 		"NYCARES_MOCK_SENDMESSAGE",
 		"NYCARES_MOCK_GENERATETHANKYOU",
-		"NYCARES_AWS_SES_SENDER",
-		"NYCARES_AWS_SES_RECIPIENT",
+		"NYCARES_DISCORD_APIBASEURL",
+		"NYCARES_DISCORD_BOTTOKEN",
+		"NYCARES_DISCORD_CHANNELID",
+		"NYCARES_DISCORD_PUBLICKEY",
+		"NYCARES_DISCORD_ALLOWEDUSERIDS",
 	}
 	for _, key := range passthroughEnvVars {
 		if val := os.Getenv(key); val != "" {
@@ -167,6 +158,13 @@ func ProjectNotifierStack(scope constructs.Construct, id string, props *LambdaSt
 	// override for production is applied after the lambda loop below.
 	if props != nil && props.MockServerUrl != nil && suffix != "" {
 		(*sharedEnv)["NYCARES_API_BASE_URL"] = props.MockServerUrl
+		// Test environments never post to the real Discord. These take
+		// precedence over the parameters in SSM.
+		(*sharedEnv)["NYCARES_DISCORD_APIBASEURL"] = jsii.String(*props.MockServerUrl + "discord")
+		(*sharedEnv)["NYCARES_DISCORD_BOTTOKEN"] = jsii.String("test-token")
+		(*sharedEnv)["NYCARES_DISCORD_CHANNELID"] = jsii.String("000000000000000000")
+		(*sharedEnv)["NYCARES_DISCORD_PUBLICKEY"] = jsii.String(strings.Repeat("0", 64))
+		(*sharedEnv)["NYCARES_DISCORD_ALLOWEDUSERIDS"] = jsii.String("000000000000000000")
 	}
 
 	// --- Lambda Functions ---
@@ -244,6 +242,9 @@ func ProjectNotifierStack(scope constructs.Construct, id string, props *LambdaSt
 	// RouteProject needs DynamoDB read
 	table.GrantReadData(lambdaFns["RouteProject"])
 
+	// Approval tokens are written when a request is posted and read on a click
+	table.GrantWriteData(lambdaFns["RequestApprovalToSend"])
+
 	// RecordMessage needs DynamoDB read/write
 	table.GrantReadWriteData(lambdaFns["RecordMessage"])
 
@@ -258,11 +259,6 @@ func ProjectNotifierStack(scope constructs.Construct, id string, props *LambdaSt
 		Resources: jsii.Strings("*"),
 	}))
 
-	// SNS publish for notification lambdas
-	topic.GrantPublish(lambdaFns["RequestApprovalToSend"])
-	topic.GrantPublish(lambdaFns["NotifyCompletion"])
-	topic.GrantPublish(lambdaFns["DLQNotifier"])
-
 	// --- Approval Callback Lambda (outside loop — needs API Gateway wiring) ---
 
 	approvalCallbackFn := awslambda.NewFunction(stack, jsii.String("ApprovalCallback"), &awslambda.FunctionProps{
@@ -272,8 +268,10 @@ func ProjectNotifierStack(scope constructs.Construct, id string, props *LambdaSt
 		FunctionName: jsii.String("approval-callback" + suffix),
 		Architecture: lambdaArchitecture(),
 		Timeout:      awscdk.Duration_Seconds(jsii.Number(30)),
-		Environment:  sharedEnv,
-		LogGroup:     lambdaLogGroup(stack, "ApprovalCallbackLogGroup", "/aws/lambda/approval-callback"+suffix),
+		// More memory means more CPU: Discord allows three seconds, cold start included.
+		MemorySize:  jsii.Number(512),
+		Environment: sharedEnv,
+		LogGroup:    lambdaLogGroup(stack, "ApprovalCallbackLogGroup", "/aws/lambda/approval-callback"+suffix),
 	})
 
 	approvalCallbackFn.AddToRolePolicy(awsiam.NewPolicyStatement(&awsiam.PolicyStatementProps{
@@ -285,7 +283,7 @@ func ProjectNotifierStack(scope constructs.Construct, id string, props *LambdaSt
 		Actions:   jsii.Strings("states:SendTaskSuccess", "states:SendTaskFailure"),
 		Resources: jsii.Strings(stateMachineArn),
 	}))
-	topic.GrantPublish(approvalCallbackFn)
+	table.GrantReadData(approvalCallbackFn)
 
 	// --- API Gateway ---
 
@@ -316,61 +314,15 @@ func ProjectNotifierStack(scope constructs.Construct, id string, props *LambdaSt
 		},
 	})
 
-	callbackResource := api.Root().AddResource(jsii.String("callback"), nil)
-	callbackResource.AddMethod(
-		jsii.String("GET"),
-		awsapigateway.NewLambdaIntegration(approvalCallbackFn, nil),
-		nil,
-	)
-	callbackResource.AddMethod(
+	// The Discord application's "Interactions Endpoint URL"
+	api.Root().AddResource(jsii.String("interactions"), nil).AddMethod(
 		jsii.String("POST"),
 		awsapigateway.NewLambdaIntegration(approvalCallbackFn, nil),
 		nil,
 	)
-
-	// Set the callback endpoint from the API Gateway URL (resolved at deploy time)
-	lambdaFns["RequestApprovalToSend"].AddEnvironment(
-		jsii.String("NYCARES_AWS_SF_CALLBACKENDPOINT"),
-		api.Url(),
-		nil,
-	)
-
-	// --- SES Forwarder Lambda ---
-
-	// Holds events the forwarder could not deliver: both SNS delivery failures and
-	// invocations that still fail after Lambda's retries.
-	sesForwarderDLQ := awssqs.NewQueue(stack, jsii.String("SESForwarderDLQ"), &awssqs.QueueProps{
-		QueueName:       jsii.String("ses-forwarder-dlq" + suffix),
-		RetentionPeriod: awscdk.Duration_Days(jsii.Number(14)),
-		RemovalPolicy:   awscdk.RemovalPolicy_DESTROY,
+	awscdk.NewCfnOutput(stack, jsii.String("DiscordInteractionsUrl"), &awscdk.CfnOutputProps{
+		Value: jsii.String(*api.Url() + "interactions"),
 	})
-
-	sesForwarderFn := awslambda.NewFunction(stack, jsii.String("SESForwarder"), &awslambda.FunctionProps{
-		Runtime:                      awslambda.Runtime_PROVIDED_AL2023(),
-		Handler:                      jsii.String("bootstrap"),
-		Code:                         awslambda.Code_FromAsset(jsii.String("../lambda-build/sesforwarder"), lambdaAssetOptions("sesforwarder")),
-		FunctionName:                 jsii.String("ses-forwarder" + suffix),
-		Architecture:                 lambdaArchitecture(),
-		Timeout:                      awscdk.Duration_Seconds(jsii.Number(30)),
-		Environment:                  sharedEnv,
-		LogGroup:                     lambdaLogGroup(stack, "SESForwarderLogGroup", "/aws/lambda/ses-forwarder"+suffix),
-		ReservedConcurrentExecutions: jsii.Number(5), // SES sandbox send rate limit
-		RetryAttempts:                jsii.Number(2),
-		OnFailure:                    awslambdadestinations.NewSqsDestination(sesForwarderDLQ),
-	})
-
-	sesForwarderFn.AddToRolePolicy(awsiam.NewPolicyStatement(&awsiam.PolicyStatementProps{
-		Actions:   jsii.Strings("ses:SendEmail"),
-		Resources: jsii.Strings("*"),
-	}))
-	sesForwarderFn.AddToRolePolicy(awsiam.NewPolicyStatement(&awsiam.PolicyStatementProps{
-		Actions:   jsii.Strings("ssm:GetParametersByPath"),
-		Resources: jsii.Strings(ssmArn),
-	}))
-
-	topic.AddSubscription(awssnssubscriptions.NewLambdaSubscription(sesForwarderFn, &awssnssubscriptions.LambdaSubscriptionProps{
-		DeadLetterQueue: sesForwarderDLQ,
-	}))
 
 	// --- Step Functions State Machine ---
 
@@ -436,17 +388,28 @@ func ProjectNotifierStack(scope constructs.Construct, id string, props *LambdaSt
 		}
 	}
 
-	// --- Ops Alerts Topic ---
-	// Separate from the notifications topic so CloudWatch alarm payloads don't get
-	// routed through SESForwarder, which expects workflow-specific message formats.
-	// SNS sends plain-text alarm emails directly to the subscriber.
+	// --- Ops Alerts ---
+	// CloudWatch alarms go to their own topic, posted to Discord.
 
 	opsAlertsTopic := awssns.NewTopic(stack, jsii.String("OpsAlertsTopic"), &awssns.TopicProps{
 		TopicName: jsii.String("nycares-ops-alerts" + suffix),
 	})
-	if opsEmail := os.Getenv("NYCARES_AWS_SES_RECIPIENT"); opsEmail != "" {
-		opsAlertsTopic.AddSubscription(awssnssubscriptions.NewEmailSubscription(jsii.String(opsEmail), nil))
-	}
+	opsAlertsFn := awslambda.NewFunction(stack, jsii.String("OpsAlerts"), &awslambda.FunctionProps{
+		Runtime:                      awslambda.Runtime_PROVIDED_AL2023(),
+		Handler:                      jsii.String("bootstrap"),
+		Code:                         awslambda.Code_FromAsset(jsii.String("../lambda-build/opsalerts"), lambdaAssetOptions("opsalerts")),
+		FunctionName:                 jsii.String("ops-alerts" + suffix),
+		Architecture:                 lambdaArchitecture(),
+		Timeout:                      awscdk.Duration_Seconds(jsii.Number(30)),
+		Environment:                  sharedEnv,
+		LogGroup:                     lambdaLogGroup(stack, "OpsAlertsLogGroup", "/aws/lambda/ops-alerts"+suffix),
+		ReservedConcurrentExecutions: jsii.Number(2),
+	})
+	opsAlertsFn.AddToRolePolicy(awsiam.NewPolicyStatement(&awsiam.PolicyStatementProps{
+		Actions:   jsii.Strings("ssm:GetParametersByPath"),
+		Resources: jsii.Strings(ssmArn),
+	}))
+	opsAlertsTopic.AddSubscription(awssnssubscriptions.NewLambdaSubscription(opsAlertsFn, nil))
 
 	// --- CloudWatch Alarms ---
 	// Workflow Lambda and Step Functions failures are already handled by DLQNotifier,
@@ -503,64 +466,6 @@ func ProjectNotifierStack(scope constructs.Construct, id string, props *LambdaSt
 		TreatMissingData:   awscloudwatch.TreatMissingData_NOT_BREACHING,
 	})
 	apiClientErrorAlarm.AddAlarmAction(alarmAction)
-
-	// Forwarder failures and runaway invocation. The workflow publishes only a
-	// few emails a day, so hundreds of invocations means something is looping.
-	forwarderErrorAlarm := awscloudwatch.NewAlarm(stack, jsii.String("SESForwarderErrorAlarm"), &awscloudwatch.AlarmProps{
-		AlarmName:          jsii.String("ses-forwarder-errors" + suffix),
-		AlarmDescription:   jsii.String("SES forwarder is failing to send email"),
-		Metric:             sesForwarderFn.MetricErrors(fiveMin),
-		Threshold:          jsii.Number(1),
-		EvaluationPeriods:  jsii.Number(1),
-		ComparisonOperator: awscloudwatch.ComparisonOperator_GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
-		TreatMissingData:   awscloudwatch.TreatMissingData_NOT_BREACHING,
-	})
-	forwarderErrorAlarm.AddAlarmAction(alarmAction)
-
-	forwarderVolumeAlarm := awscloudwatch.NewAlarm(stack, jsii.String("SESForwarderVolumeAlarm"), &awscloudwatch.AlarmProps{
-		AlarmName:          jsii.String("ses-forwarder-invocations" + suffix),
-		AlarmDescription:   jsii.String("SES forwarder is being invoked far more often than expected"),
-		Metric:             sesForwarderFn.MetricInvocations(fiveMin),
-		Threshold:          jsii.Number(100),
-		EvaluationPeriods:  jsii.Number(1),
-		ComparisonOperator: awscloudwatch.ComparisonOperator_GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
-		TreatMissingData:   awscloudwatch.TreatMissingData_NOT_BREACHING,
-	})
-	forwarderVolumeAlarm.AddAlarmAction(alarmAction)
-
-	// SES bounce rate
-	sesBounceAlarm := awscloudwatch.NewAlarm(stack, jsii.String("SESBounceAlarm"), &awscloudwatch.AlarmProps{
-		AlarmName:        jsii.String("ses-bounces" + suffix),
-		AlarmDescription: jsii.String("SES email bounce detected"),
-		Metric: awscloudwatch.NewMetric(&awscloudwatch.MetricProps{
-			Namespace:  jsii.String("AWS/SES"),
-			MetricName: jsii.String("Bounce"),
-			Period:     awscdk.Duration_Minutes(jsii.Number(15)),
-			Statistic:  jsii.String("Sum"),
-		}),
-		Threshold:          jsii.Number(1),
-		EvaluationPeriods:  jsii.Number(1),
-		ComparisonOperator: awscloudwatch.ComparisonOperator_GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
-		TreatMissingData:   awscloudwatch.TreatMissingData_NOT_BREACHING,
-	})
-	sesBounceAlarm.AddAlarmAction(alarmAction)
-
-	// SES complaint rate
-	sesComplaintAlarm := awscloudwatch.NewAlarm(stack, jsii.String("SESComplaintAlarm"), &awscloudwatch.AlarmProps{
-		AlarmName:        jsii.String("ses-complaints" + suffix),
-		AlarmDescription: jsii.String("SES email complaint detected"),
-		Metric: awscloudwatch.NewMetric(&awscloudwatch.MetricProps{
-			Namespace:  jsii.String("AWS/SES"),
-			MetricName: jsii.String("Complaint"),
-			Period:     awscdk.Duration_Minutes(jsii.Number(15)),
-			Statistic:  jsii.String("Sum"),
-		}),
-		Threshold:          jsii.Number(1),
-		EvaluationPeriods:  jsii.Number(1),
-		ComparisonOperator: awscloudwatch.ComparisonOperator_GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
-		TreatMissingData:   awscloudwatch.TreatMissingData_NOT_BREACHING,
-	})
-	sesComplaintAlarm.AddAlarmAction(alarmAction)
 
 	return stack
 }

@@ -42,7 +42,7 @@ jobs:
       - name: Build Lambdas
         run: |
           export CGO_ENABLED=0 GOOS=linux GOARCH=arm64
-          for dir in login fetchprojects routeproject computepreprojectmessage generatethankyoumessage requestapprovaltosend sendandpinmessage recordmessage notifycompletion dlqnotifier approvalcallback sesforwarder; do
+          for dir in login fetchprojects routeproject computepreprojectmessage generatethankyoumessage requestapprovaltosend sendandpinmessage recordmessage notifycompletion dlqnotifier approvalcallback opsalerts; do
             mkdir -p lambda-build/$dir
             go build -o lambda-build/$dir/bootstrap ./lambda/$dir
           done
@@ -53,11 +53,9 @@ jobs:
         env:
           NYCARES_ACCOUNT_USERNAME: ${{ secrets.NYCARES_ACCOUNT_USERNAME }}
           NYCARES_ACCOUNT_PASSWORD: ${{ secrets.NYCARES_ACCOUNT_PASSWORD }}
-          NYCARES_AWS_SF_APPROVALSECRET: ${{ secrets.NYCARES_AWS_SF_APPROVALSECRET }}
         run: |
           aws ssm put-parameter --name "/nycares-project-welcomer/NYCARES_ACCOUNT_USERNAME" --value "$NYCARES_ACCOUNT_USERNAME" --type SecureString --overwrite
           aws ssm put-parameter --name "/nycares-project-welcomer/NYCARES_ACCOUNT_PASSWORD" --value "$NYCARES_ACCOUNT_PASSWORD" --type SecureString --overwrite
-          aws ssm put-parameter --name "/nycares-project-welcomer/NYCARES_AWS_SF_APPROVALSECRET" --value "$NYCARES_AWS_SF_APPROVALSECRET" --type SecureString --overwrite
 
       - name: CDK Deploy
         working-directory: infra
@@ -67,8 +65,6 @@ jobs:
           CDK_DEFAULT_REGION: ${{ vars.AWS_REGION }}
           NYCARES_MOCK_SENDMESSAGE: ${{ vars.DEPLOY_MOCKSERVER }}
           NYCARES_API_BASE_URL: ${{ vars.NYCARES_API_BASE_URL }}
-          NYCARES_AWS_SES_SENDER: ${{ vars.NYCARES_AWS_SES_SENDER }}
-          NYCARES_AWS_SES_RECIPIENT: ${{ vars.NYCARES_AWS_SES_RECIPIENT }}
           COMMIT_SHA: ${{ github.sha }}
         run: |
           go mod download
