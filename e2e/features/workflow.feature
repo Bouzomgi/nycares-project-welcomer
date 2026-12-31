@@ -91,3 +91,13 @@ Feature: Project notification workflow
     Then the execution should succeed
     And the project should be skipped
     And no notification should be recorded
+
+  Scenario: One failing project does not stop the others
+    Given a project "Test Project" scheduled 5 days from now
+    And another project that will fail
+    When the workflow runs
+    And it requests approval
+    And the welcome message is approved
+    Then the execution should fail
+    And the workflow should route to error handling
+    And a welcome notification should be recorded
