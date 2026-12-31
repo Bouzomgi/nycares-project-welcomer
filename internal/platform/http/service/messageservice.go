@@ -25,9 +25,10 @@ func (s *HttpService) SendMessage(ctx context.Context, channelId, messageContent
 		return "", fmt.Errorf("failed to build send message request: %w", err)
 	}
 
-	resp, err := s.SendRequest(ctx, req)
+	// Not retried: the server may have posted the message before failing.
+	resp, err := s.SendRequestOnce(ctx, req)
 	if err != nil {
-		return "", fmt.Errorf("send message request failed: %w", err)
+		return "", fmt.Errorf("send message request failed, check the channel before resending: %w", err)
 	}
 
 	if err := CheckResponse(resp); err != nil {
