@@ -5,38 +5,28 @@ import (
 	"encoding/json"
 	"log/slog"
 
-	"github.com/Bouzomgi/nycares-project-welcomer/internal/email"
-	sesservice "github.com/Bouzomgi/nycares-project-welcomer/internal/platform/ses"
-	snsservice "github.com/Bouzomgi/nycares-project-welcomer/internal/platform/sns"
 	"github.com/aws/aws-lambda-go/events"
 )
 
-type SESForwarderHandler struct {
-	sesSvc *sesservice.SESService
-	snsSvc snsservice.NotificationService
+type emailSender interface {
+	SendHTMLEmail(ctx context.Context, subject, htmlBody, plainText string) error
+	SendPlainEmail(ctx context.Context, subject, body string) error
 }
 
-func NewSESForwarderHandler(sesSvc *sesservice.SESService, snsSvc snsservice.NotificationService) *SESForwarderHandler {
-	return &SESForwarderHandler{sesSvc: sesSvc, snsSvc: snsSvc}
+// SESForwarderHandler subscribes to the notifications topic. It must never
+// publish to that topic: a failing send would then invoke it again, forever.
+// Failures are returned so Lambda retries a bounded number of times.
+type SESForwarderHandler struct {
+	sesSvc emailSender
+}
+
+func NewSESForwarderHandler(sesSvc emailSender) *SESForwarderHandler {
+	return &SESForwarderHandler{sesSvc: sesSvc}
 }
 
 type htmlPayload struct {
 	HTMLBody  string `json:"htmlBody"`
 	PlainText string `json:"plainText"`
-}
-
-func (h *SESForwarderHandler) publishError(err error) {
-	if h.snsSvc == nil {
-		return
-	}
-	subject, plainText, htmlBody, renderErr := email.WorkflowFailed("SESForwarder", err.Error())
-	if renderErr != nil {
-		slog.Error("sesforwarder failed to render error notification", "error", renderErr)
-		return
-	}
-	if _, publishErr := h.snsSvc.PublishHTMLEmailNotification(context.Background(), plainText, htmlBody, subject); publishErr != nil {
-		slog.Error("sesforwarder failed to publish error notification", "error", publishErr)
-	}
 }
 
 func (h *SESForwarderHandler) Handle(ctx context.Context, event events.SNSEvent) error {
@@ -53,18 +43,15 @@ func (h *SESForwarderHandler) Handle(ctx context.Context, event events.SNSEvent)
 			var payload htmlPayload
 			if err := json.Unmarshal([]byte(msg.Message), &payload); err != nil {
 				slog.Error("sesforwarder failed to parse HTML payload", "error", err)
-				h.publishError(err)
 				return err
 			}
 			if err := h.sesSvc.SendHTMLEmail(ctx, subject, payload.HTMLBody, payload.PlainText); err != nil {
 				slog.Error("sesforwarder failed to send HTML email", "error", err)
-				h.publishError(err)
 				return err
 			}
 		} else {
 			if err := h.sesSvc.SendPlainEmail(ctx, subject, msg.Message); err != nil {
 				slog.Error("sesforwarder failed to send plain email", "error", err)
-				h.publishError(err)
 				return err
 			}
 		}

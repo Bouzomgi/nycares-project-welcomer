@@ -85,6 +85,10 @@ func computeNotificationType(now, projectDate, endDateTime time.Time, status str
 		return domain.Welcome, time.Time{}, &ProjectCancelled{}
 	}
 
+	if existingNotification != nil && existingNotification.ShouldStopNotify {
+		return domain.Welcome, time.Time{}, &NotificationsDisabled{}
+	}
+
 	// Project has not started yet — check welcome/reminder windows
 	if now.Before(projectDate) {
 		if !shouldSendWelcome(now, projectDate) && !shouldSendReminder(now, projectDate) {
@@ -98,10 +102,6 @@ func computeNotificationType(now, projectDate, endDateTime time.Time, status str
 			if shouldSendReminder(now, projectDate) {
 				return domain.Reminder, time.Time{}, nil
 			}
-		}
-
-		if existingNotification.ShouldStopNotify {
-			return domain.Welcome, time.Time{}, &NotificationsDisabled{}
 		}
 
 		if !existingNotification.HasSentWelcome {

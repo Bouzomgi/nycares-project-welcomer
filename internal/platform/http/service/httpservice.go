@@ -29,8 +29,19 @@ func NewHttpService(baseUrl string) (*HttpService, error) {
 	return &HttpService{client, baseUrl}, nil
 }
 
+// SendRequest retries on network errors and 5xx responses. Only use it for
+// requests that are safe to repeat.
 func (s *HttpService) SendRequest(ctx context.Context, req *http.Request) (*http.Response, error) {
-	const maxAttempts = 3
+	return s.send(ctx, req, 3)
+}
+
+// SendRequestOnce makes a single attempt, for requests where a repeat would have
+// a visible effect even if the first one appeared to fail.
+func (s *HttpService) SendRequestOnce(ctx context.Context, req *http.Request) (*http.Response, error) {
+	return s.send(ctx, req, 1)
+}
+
+func (s *HttpService) send(ctx context.Context, req *http.Request, maxAttempts int) (*http.Response, error) {
 	baseDelay := time.Second
 
 	req = req.WithContext(ctx)
