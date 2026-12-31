@@ -71,6 +71,19 @@ func (sc *scenarioContext) aThankYouHasAlreadyBeenSent() error {
 	return sc.tc.seedNotification(testProjectName, sc.projectDate, testProjectId, true, true, true)
 }
 
+// anotherProjectThatWillFail adds a same-day project with no writing samples in
+// S3, so generating its thank-you message errors.
+func (sc *scenarioContext) anotherProjectThatWillFail() error {
+	sc.mockProjects = append(sc.mockProjects, projectInput{
+		Name:             "Project Without Samples",
+		Date:             sc.today,
+		Id:               failingProjectId,
+		StartDateTimeUTC: "1999-12-31T22:00:00.000+0000",
+		DurationHours:    2.0,
+	})
+	return sc.tc.deleteNotification("Project Without Samples", sc.today)
+}
+
 // --- When ---
 
 func (sc *scenarioContext) theWorkflowRuns() error {
@@ -224,6 +237,8 @@ func InitializeScenario(ctx *godog.ScenarioContext) {
 	ctx.Given(`^a welcome has already been sent$`, sc.aWelcomeHasAlreadyBeenSent)
 	ctx.Given(`^both welcome and reminder have already been sent$`, sc.bothWelcomeAndReminderHaveAlreadyBeenSent)
 	ctx.Given(`^a thank you has already been sent$`, sc.aThankYouHasAlreadyBeenSent)
+
+	ctx.Given(`^another project that will fail$`, sc.anotherProjectThatWillFail)
 
 	// When
 	ctx.When(`^the workflow runs$`, sc.theWorkflowRuns)

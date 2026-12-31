@@ -142,7 +142,7 @@ Locally, config loads from `config.yaml`. In Lambda, environment variables with 
 | Attribute          | Type    | Description                          |
 |--------------------|---------|--------------------------------------|
 | `ProjectName` (PK) | String  | Project name                         |
-| `ProjectDate` (SK) | String  | Project date (YYYY-MM-DD)            |
+| `ProjectDate` (SK) | String  | `YYYY-MM-DD#<project id>`            |
 | `HasSentWelcome`   | Boolean | Welcome message sent                 |
 | `HasSentReminder`  | Boolean | Reminder message sent                |
 | `HasSentThankYou`  | Boolean | Thank-you message sent               |
