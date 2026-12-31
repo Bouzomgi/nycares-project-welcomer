@@ -84,7 +84,7 @@
             "Next": "BranchByMessageType",
             "Catch": [
               {
-                "ErrorEquals": ["NotTeamLeader", "ProjectCancelled", "ProjectTooFar", "AllNotificationsSent", "NotificationsDisabled"],
+                "ErrorEquals": ["NotTeamLeader", "ProjectCancelled", "ProjectTooFar", "AllNotificationsSent", "NotificationsDisabled", "ThankYouDisabled"],
                 "Next": "EndProjectIteration"
               },
               {

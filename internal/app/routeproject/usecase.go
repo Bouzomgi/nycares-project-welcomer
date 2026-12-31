@@ -13,10 +13,11 @@ type RouteProjectUseCase struct {
 	dynamoSvc                dynamoservice.StoredNotificationService
 	currentDate              *time.Time
 	thankYouJitterMaxMinutes int
+	thankYouEnabled          bool
 }
 
-func NewRouteProjectUseCase(dynamoSvc dynamoservice.StoredNotificationService, currentDate *time.Time, thankYouJitterMaxMinutes int) *RouteProjectUseCase {
-	return &RouteProjectUseCase{dynamoSvc: dynamoSvc, currentDate: currentDate, thankYouJitterMaxMinutes: thankYouJitterMaxMinutes}
+func NewRouteProjectUseCase(dynamoSvc dynamoservice.StoredNotificationService, currentDate *time.Time, thankYouJitterMaxMinutes int, thankYouEnabled bool) *RouteProjectUseCase {
+	return &RouteProjectUseCase{dynamoSvc: dynamoSvc, currentDate: currentDate, thankYouJitterMaxMinutes: thankYouJitterMaxMinutes, thankYouEnabled: thankYouEnabled}
 }
 
 func (u *RouteProjectUseCase) Execute(ctx context.Context, project domain.Project) (domain.ProjectNotification, domain.NotificationType, time.Time, error) {
@@ -34,6 +35,10 @@ func (u *RouteProjectUseCase) Execute(ctx context.Context, project domain.Projec
 	messageType, targetSendTime, err := computeNotificationType(now, project.Date, project.EndDateTime, project.Status, project.IsTeamLeader, existingNotification, u.thankYouJitterMaxMinutes)
 	if err != nil {
 		return domain.ProjectNotification{}, domain.Welcome, time.Time{}, err
+	}
+
+	if messageType == domain.ThankYou && !u.thankYouEnabled {
+		return domain.ProjectNotification{}, domain.Welcome, time.Time{}, &ThankYouDisabled{}
 	}
 
 	if existingNotification == nil {
@@ -75,6 +80,12 @@ func (e *AllNotificationsSent) Error() string { return "all notifications alread
 type NotificationsDisabled struct{}
 
 func (e *NotificationsDisabled) Error() string { return "notifications are disabled for this project" }
+
+// ThankYouDisabled is returned when a thank-you is due but thank-you messages are turned off.
+// Step Functions catches this by type name to route to EndProjectIteration.
+type ThankYouDisabled struct{}
+
+func (e *ThankYouDisabled) Error() string { return "thank-you messages are disabled" }
 
 func computeNotificationType(now, projectDate, endDateTime time.Time, status string, isTeamLeader bool, existingNotification *domain.ProjectNotification, jitterMaxMinutes int) (domain.NotificationType, time.Time, error) {
 	if !isTeamLeader {

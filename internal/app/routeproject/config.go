@@ -15,4 +15,6 @@ type Config struct {
 	} `mapstructure:"aws"`
 	CurrentDate              string `mapstructure:"currentDate,omitempty"`
 	ThankYouJitterMaxMinutes int    `mapstructure:"thankYouJitterMaxMinutes,omitempty"`
+	// Thank-you messages are off unless this is set.
+	ThankYouEnabled bool `mapstructure:"thankYouEnabled,omitempty"`
 }
